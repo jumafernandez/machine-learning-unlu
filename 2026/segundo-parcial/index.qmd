@@ -1,0 +1,309 @@
+---
+title: "Segundo parcial 2/2026"
+subtitle: "Resolución paso a paso"
+lang: es
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    toc-title: "Recorrido"
+    code-fold: false
+    code-copy: true
+    code-overflow: wrap
+    embed-resources: true
+    number-sections: false
+    fig-cap-location: bottom
+    include-in-header:
+      - text: |
+          <style>
+            h1, h2, h3 { color: #163e50; }
+            h1.title { font-size: 2.15rem; }
+            p, #quarto-document-content li { text-align: justify; }
+            p.subtitle { text-align: left; color: #59717c; }
+            blockquote { border-left-color: #8eb9c3; color: #48616c; }
+            .lecturas { font-size: .92rem; color: #48616c; border-top: 1px solid #d7e6eb;
+                        padding-top: .6rem; margin-top: 1.4rem; }
+            .lecturas p { text-align: left; }
+            #quarto-document-content table th { color: #163e50; background: #edf5f7; }
+            #quarto-document-content :not(pre) > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+          </style>
+---
+
+Esta guía resuelve los seis ejercicios del **segundo parcial de 2026**. Cada respuesta retoma los conceptos de las presentaciones del curso y, al final de cada ejercicio, indica dónde repasarlos: la presentación correspondiente, las secciones de Poole y Mackworth y los capítulos de Russell y Norvig.
+
+::: {.callout-note title="Una resolución posible"}
+Salvo las cuentas (2a, 3b, 4a y 6b), las consignas admiten otras respuestas correctas. **Lo importante es justificar con los conceptos del curso**, no reproducir esta redacción.
+:::
+
+## Ejercicio 1 - Decisiones secuenciales y aprendizaje por refuerzo
+
+> Un dron reparte paquetes entre los edificios de un campus. Cada vuelo consume batería, puede volver a la base a recargar y, cuando hay viento, a veces no llega al edificio elegido.
+>
+> a. Proponga estados, acciones y recompensas para modelarlo como un proceso de decisión de Markov.
+> b. ¿Por qué no alcanza con un plan fijo y hace falta una política?
+> c. ¿Qué necesita conocer la iteración de valores que Q-learning no necesita?
+> d. Si el estado se describe con números reales, como la posición y el nivel de batería, ¿por qué no sirve una tabla Q? ¿Qué dos técnicas agrega DQN para que el entrenamiento de la red sea estable y qué problema resuelve cada parte?
+
+### a) El dron como proceso de decisión de Markov
+
+Un MDP queda definido por los estados, las acciones, la dinámica (la probabilidad de cada próximo estado y recompensa) y el factor de descuento γ. Una modelización posible:
+
+::: {.table-responsive}
+| Elemento | Propuesta |
+|---|---|
+| **Estados** | El edificio en el que está el dron, su nivel de batería (por ejemplo: alto, medio o bajo) y si lleva un paquete y hacia dónde. |
+| **Acciones** | Volar a un edificio vecino, entregar el paquete, volver a la base y recargar. |
+| **Recompensas** | +10 por cada entrega, −1 por cada vuelo (tiempo y batería) y −50 si se queda sin batería antes de llegar a la base. |
+| **Dinámica** | Las acciones no son confiables: al volar hacia un edificio llega, por ejemplo, con probabilidad 0,8 y, por el viento, termina en otro con probabilidad 0,2. |
+:::
+
+El estado tiene que contener todo lo necesario para decidir. Por la propiedad de Markov, el próximo estado y la recompensa dependen solo del estado y de la acción actuales, no de toda la historia. Si el estado no incluyera la batería, dos situaciones que exigen decisiones distintas se verían iguales.
+
+Los valores numéricos son una elección de diseño, y la política óptima depende de ellos: cuanto más cuesta cada vuelo, más riesgo acepta el agente para terminar rápido.
+
+### b) Plan fijo y política
+
+Un plan fijo es una secuencia de acciones decidida de antemano, como en los problemas de búsqueda, donde cada acción tenía un resultado seguro. Acá la misma acción puede llevar a resultados distintos: el plan solo sale bien si todas las acciones salen bien. Cuando el viento desvía al dron, queda en un estado que el plan no previó y las acciones que siguen dejan de tener sentido.
+
+Una **política** indica qué hacer en cada estado al que se pueda llegar. Si una acción falla, el dron consulta la política en el estado donde quedó. Por ejemplo: «si la batería está baja, volver a la base, esté donde esté».
+
+### c) Iteración de valores y Q-learning
+
+La iteración de valores necesita el **modelo del entorno**: la dinámica p(s′, r | s, a), es decir, las probabilidades de transición y las recompensas. Con ese modelo aplica una y otra vez la ecuación de optimalidad de Bellman sobre todos los estados, sin necesidad de actuar. En el ejemplo, tendría que conocer con qué probabilidad el viento desvía al dron y cuánto vale cada resultado.
+
+Q-learning no necesita el modelo: aprende de las transiciones que vive, (s, a, r, s′), y después de cada paso corrige su estimación de Q(s, a). A cambio, tiene que explorar: converge a los valores óptimos si todas las acciones se siguen probando en todos los estados, y por eso elige las acciones con una política ε-greedy.
+
+### d) De la tabla a DQN
+
+Con números reales hay infinitos estados, y con una tabla aparecen dos problemas:
+
+- **Memoria**: no entra una fila por estado.
+- **Generalización**: cada casilla se aprende por separado. Lo aprendido en un estado no sirve para un estado parecido, y la mayoría de los estados no se visitan nunca.
+
+Discretizar funciona a medias: con pocos intervalos se pierde precisión y con muchos cada estado se visita muy poco. DQN reemplaza la tabla por una red neuronal que recibe el estado y devuelve un valor por cada acción. Como la red generaliza, ajustar los pesos con la experiencia de un estado cambia también los valores de los estados parecidos.
+
+Si se entrena esa red con cada transición a medida que llega, no aprende. DQN agrega dos técnicas:
+
+::: {.table-responsive}
+| Técnica | En qué consiste | Qué problema resuelve |
+|---|---|---|
+| **Memoria de repetición** | Cada transición se guarda en una memoria de capacidad fija y en cada paso se entrena con un minibatch tomado al azar. | Las muestras correlacionadas: las transiciones consecutivas son casi iguales y la red se ajusta a la situación del momento. El minibatch mezcla momentos distintos y, además, reusa la experiencia. |
+| **Red objetivo** | Una copia de la red con los pesos congelados, que se actualiza cada cierta cantidad de pasos. El objetivo se calcula con esa copia. | El objetivo que se mueve: si el objetivo se calcula con la misma red que se entrena, cada paso de gradiente lo cambia. Con la copia queda fijo por un tiempo y el problema se parece a una regresión común. |
+:::
+
+::: {.lecturas}
+**Para repasar.** Clases C7-1, *Decisiones secuenciales*, y C7-2, *Q-learning, aproximación de funciones y DQN*. Poole y Mackworth, secciones [12.5](https://artint.info/3e/html/ArtInt3e.Ch12.S5.html), [13.4](https://artint.info/3e/html/ArtInt3e.Ch13.S4.html) y [13.9](https://artint.info/3e/html/ArtInt3e.Ch13.S9.html). Russell y Norvig, secciones 16.1 y 16.2 y capítulo 23. Sutton y Barto, secciones 6.5 y 16.5.
+:::
+
+## Ejercicio 2 - Filtrado de imágenes
+
+> Una región de 3×3 píxeles de una imagen en escala de grises vale 100 en el píxel central y 10 en los otros ocho. Se le aplica una máscara de 3×3 con sus nueve pesos iguales a 1/9.
+>
+> a. Calcule el nuevo valor del píxel central.
+> b. ¿Es un filtro pasa bajo o pasa alto? ¿Qué efecto produce sobre la imagen?
+> c. ¿Qué diferencia hay entre esta máscara y los filtros de una capa convolucional de una CNN?
+
+### a) Nuevo valor del píxel central
+
+El píxel central se reemplaza por la suma de los productos, elemento a elemento, entre los pesos de la máscara y los píxeles de la vecindad: R = w₁z₁ + w₂z₂ + ... + w₉z₉. Como los nueve pesos valen 1/9, el resultado es el promedio de la región:
+
+R = (8 × 10 + 100) / 9 = 180 / 9 = **20**
+
+### b) Tipo de filtro y efecto
+
+Es un filtro **pasa bajo**: el filtro de media. Cada píxel pasa a valer el promedio de su vecindad, así que difumina la imagen, suaviza los detalles de textura y reduce el ruido. En el ejemplo, el valor 100 rodeado de valores 10 es un cambio brusco, típico de un píxel con ruido, y el filtro lo lleva a 20. El costo es que también se pierden nitidez y bordes.
+
+Un filtro pasa alto hace lo contrario: resalta los cambios bruscos de intensidad y sirve para detectar bordes. Sus máscaras combinan pesos positivos y negativos, como la que tiene 8 en el centro y −1 alrededor.
+
+### c) Máscara clásica y filtros de una CNN
+
+La operación es la misma: un kernel de pesos que se desliza sobre la imagen y produce un mapa de características. La diferencia está en el origen de los pesos:
+
+- En el filtrado clásico los pesos **los define una persona** y quedan fijos: 1/9 para suavizar, o las máscaras de Sobel para detectar bordes. Hay que saber de antemano qué característica se busca.
+- En una capa convolucional los pesos **se aprenden** durante el entrenamiento, por retropropagación, igual que los de cualquier otra capa. La red decide qué kernels le sirven para la tarea.
+
+Además, una capa convolucional aplica muchos filtros a la vez, cada uno con su mapa de características, y las capas se apilan: las primeras detectan bordes y texturas y las siguientes los combinan en patrones más complejos. Es el paso de la extracción manual de características a una arquitectura *end-to-end*.
+
+::: {.lecturas}
+**Para repasar.** Clase C8, *Fundamentos de Computer Vision y Percepción Artificial*. Poole y Mackworth, sección [8.4](https://artint.info/3e/html/ArtInt3e.Ch8.S4.html). Russell y Norvig, capítulo 27.
+:::
+
+## Ejercicio 3 - Redes convolucionales
+
+> Se quiere clasificar radiografías de tórax en normal o neumonía y se dispone de pocas imágenes etiquetadas.
+>
+> a. ¿Qué ventaja tiene una capa convolucional frente a una capa densa para procesar imágenes? ¿Para qué sirve el pooling?
+> b. Una imagen de 28×28×1 pasa por una capa convolucional de 8 filtros de 3×3 (sin padding, paso 1) y luego por un max pooling de 2×2. Indique las dimensiones de salida y los parámetros entrenables de cada capa.
+> c. ¿En qué consiste la transferencia de aprendizaje y por qué conviene en este caso?
+
+### a) Capa convolucional, capa densa y pooling
+
+Una capa densa necesita la imagen aplanada: cada neurona tiene un peso por cada píxel y se pierde la información de qué píxeles son vecinos. Una capa convolucional tiene dos ventajas:
+
+- **Conserva la estructura espacial**: cada salida depende de una vecindad pequeña de la imagen, que es donde están los bordes y las texturas.
+- **Comparte los pesos**: el mismo filtro recorre toda la imagen. Por eso tiene muchos menos parámetros, que además no dependen del tamaño de la imagen, y detecta un patrón sin importar en qué posición aparezca.
+
+El **pooling** reduce el tamaño de los mapas de características: el max pooling de 2×2 se queda con el máximo de cada bloque de 2×2. Así baja el cómputo y la cantidad de parámetros de las capas siguientes, y la red se vuelve menos sensible a pequeños desplazamientos del patrón.
+
+### b) Dimensiones y parámetros
+
+Sin padding y con paso 1, un filtro de 3×3 entra en 28 − 3 + 1 = 26 posiciones por lado. Cada filtro produce un mapa, así que la profundidad de la salida es la cantidad de filtros. Cada filtro tiene un peso por cada posición del kernel y por cada canal de entrada, más un sesgo.
+
+::: {.table-responsive}
+| Capa | Salida | Parámetros entrenables |
+|---|---|---:|
+| Entrada | 28 × 28 × 1 | 0 |
+| Convolución, 8 filtros de 3×3 | 26 × 26 × 8 | (3 × 3 × 1 + 1) × 8 = **80** |
+| Max pooling de 2×2 | 13 × 13 × 8 | **0** |
+:::
+
+El pooling no tiene parámetros: solo calcula un máximo. Dos errores frecuentes son olvidar los sesgos, que lleva a 72, y multiplicar por el tamaño de la imagen: los parámetros de una convolución no dependen de cuántas posiciones recorre el filtro.
+
+### c) Transferencia de aprendizaje
+
+Consiste en partir de una red ya entrenada con un conjunto muy grande de imágenes, en lugar de entrenar una desde cero. Lo habitual es:
+
+1. Tomar la red preentrenada sin su capa de salida original.
+2. **Congelar** las capas convolucionales, que funcionan como extractor de características.
+3. Agregar una capa de salida nueva para las clases del problema, normal y neumonía, y **entrenar solo esa parte** con las radiografías. Después se pueden ajustar también las últimas capas convolucionales.
+
+Conviene porque hay pocas imágenes etiquetadas. Una red profunda entrenada desde cero con pocos datos sobreajusta: tiene muchos más parámetros que ejemplos. Los filtros de las primeras capas (bordes, texturas, formas) sirven para casi cualquier imagen, así que se reutilizan, y solo queda por aprender una cantidad chica de parámetros. También se reduce el tiempo de entrenamiento. El aumento de datos (*data augmentation*) es un complemento habitual.
+
+::: {.lecturas}
+**Para repasar.** Clase C8, *Fundamentos de Computer Vision y Percepción Artificial*, y los notebooks de práctica de CNN. Poole y Mackworth, sección [8.4](https://artint.info/3e/html/ArtInt3e.Ch8.S4.html). Russell y Norvig, capítulos 22 y 27.
+:::
+
+## Ejercicio 4 - Representación del lenguaje
+
+> Considere el corpus d1: «el robot limpia el aula», d2: «el robot carga la batería» y d3: «la batería del robot».
+>
+> a. Calcule el peso TF-IDF de «robot» y de «aula» en d1. Interprete la diferencia.
+> b. Mencione dos limitaciones de la bolsa de palabras y TF-IDF que resuelven los embeddings.
+> c. Un modelo recibe la palabra «wasapear», que no estaba en su corpus de entrenamiento. ¿Qué problema tiene un vocabulario de palabras completas y cómo lo resuelve la tokenización en subpalabras?
+
+### a) TF-IDF de «robot» y de «aula»
+
+Seguimos el cálculo paso a paso de la clase C9-1, con tf relativo al largo del documento y logaritmo en base 10. El documento d1, «el robot limpia el aula», tiene 5 términos, sin quitar stopwords, y el corpus tiene N = 3 documentos.
+
+::: {.table-responsive}
+| Paso | Qué se hace | «robot» en d1 | «aula» en d1 |
+|---|---|---|---|
+| **1. tf** | Contar las veces que aparece el término y dividir por el total de términos del documento. | 1 / 5 = 0,2 | 1 / 5 = 0,2 |
+| **2. idf** | Contar en cuántos documentos aparece (df) y calcular log(N / df). | df = 3 → log(3 / 3) = 0 | df = 1 → log(3 / 1) = 0,477 |
+| **3. tf-idf** | Multiplicar tf por idf. | 0,2 × 0 = **0** | 0,2 × 0,477 = **0,095** |
+:::
+
+Las dos palabras aparecen una vez en d1, así que tienen el mismo tf. La diferencia la hace el idf. «robot» está en los tres documentos: un término que aparece en toda la colección recibe idf = 0, el peso más bajo, porque no ayuda a distinguir un documento de otro. «aula» es exclusiva de d1, y lo exclusivo pesa más: es la palabra que caracteriza a d1 frente al resto.
+
+### b) Limitaciones que resuelven los embeddings
+
+Dos de estas alcanzan:
+
+- **Ignoran la semántica**: cada palabra es una dimensión independiente. «auto» y «coche» quedan tan lejos entre sí como «auto» y «batería». En un espacio de embeddings, las palabras de significado similar tienen vectores cercanos.
+- **Vectores dispersos y de alta dimensión**: hay una dimensión por cada término del vocabulario y casi todos los valores son cero. Un embedding es un vector denso, de unos cientos de dimensiones.
+- **Hay que diseñar la representación**: los pesos salen de contar. Los embeddings se aprenden automáticamente a partir del uso del lenguaje y se pueden reutilizar en otras tareas.
+
+Los embeddings estáticos, como Word2Vec, no resuelven todo: cada palabra tiene un único vector, sin distinguir sentidos, y siguen sin representar el orden de las palabras.
+
+### c) Palabras fuera del vocabulario
+
+Con un vocabulario de palabras completas, una palabra que no estaba en el corpus de entrenamiento queda **fuera del vocabulario** (OOV): el modelo no tiene un vector para ella y la reemplaza por un token genérico de palabra desconocida, con lo que pierde toda su información. El problema es frecuente, porque el lenguaje cambia: neologismos como «wasapear», errores de tipeo, abreviaturas. Además, el vocabulario se fragmenta: «wasapear», «wasapeo» y «wasapeamos» serían entradas sin relación.
+
+La tokenización en subpalabras (BPE, WordPiece) arma el vocabulario con fragmentos frecuentes en lugar de palabras completas. Una palabra nueva se parte en piezas conocidas, por ejemplo «was», «ape» y «ar». En el peor caso se llega a caracteres, así que cualquier palabra se puede representar con un vocabulario de tamaño acotado. Las piezas se comparten: la terminación «ar» también aparece en otros verbos, y eso le da al modelo información sobre la palabra nueva.
+
+::: {.lecturas}
+**Para repasar.** Clases C9-1, *Representación del lenguaje*, y C9-2, *Embeddings estáticos y redes recurrentes*. Poole y Mackworth, sección [8.5](https://artint.info/3e/html/ArtInt3e.Ch8.S5.html). Russell y Norvig, capítulos 24 y 25. Jurafsky y Martin, *Speech and Language Processing*.
+:::
+
+## Ejercicio 5 - Atención y Transformer
+
+> En la oración «el banco aprobó el crédito», una capa de self-attention asigna al token «banco» un peso de atención de 0,7 sobre «crédito», de 0,2 sobre «aprobó» y de 0,1 repartido entre el resto.
+>
+> a. ¿Qué papel cumplen los vectores query, key y value?
+> b. Interprete esos pesos y explique cómo se usan para obtener la nueva representación de «banco».
+> c. ¿Por qué hace falta el encoding posicional? ¿Qué impide la máscara en un decoder?
+
+### a) Query, key y value
+
+La atención funciona como una búsqueda suave sobre todos los tokens. De cada token se obtienen tres vectores, multiplicando su embedding por tres matrices que se aprenden durante el entrenamiento:
+
+- **Query (Q)**: lo que el token está buscando.
+- **Key (K)**: la «etiqueta» con la que cada token se ofrece a los demás.
+- **Value (V)**: el contenido que el token aporta si es elegido.
+
+La query de un token se compara con las keys de todos los tokens de la oración. Esas comparaciones dicen cuánta atención prestarle a cada uno, y con esa proporción se combinan los values.
+
+### b) Los pesos de «banco»
+
+Los pesos de atención salen de comparar la query de «banco» con la key de cada token y pasar los resultados por una softmax: son positivos y suman 1. Indican qué parte del contexto es relevante para «banco» en esta oración. El 0,7 sobre «crédito» dice que es el token que más le importa, seguido de «aprobó». Juntos permiten entender que se trata de una institución financiera y no de un asiento.
+
+La nueva representación de «banco» es el **promedio ponderado de los values**:
+
+banco′ = 0,7 × v(crédito) + 0,2 × v(aprobó) + 0,1 repartido entre los values del resto
+
+Antes de la capa, el embedding de «banco» representaba la palabra en general. Después, es un embedding contextualizado: resume la información de toda la oración, ponderada por su relevancia.
+
+### c) Encoding posicional y máscara
+
+**Encoding posicional.** La self-attention compara cada token con todos los demás sin tener en cuenta dónde está cada uno: los embeddings por sí solos no contienen información sobre el orden. Sin algo más, «el banco aprobó el crédito» y la misma oración con las palabras mezcladas darían las mismas representaciones. Por eso a cada embedding se le suma un vector que codifica su posición antes de entrar a la atención.
+
+**Máscara.** En un decoder, impide que un token atienda a los que vienen después. Se logra poniendo −∞ en los puntajes hacia las posiciones futuras, que la softmax convierte en peso 0. Hace falta porque el decoder genera de a un token, mirando solo hacia atrás: si durante el entrenamiento pudiera ver los tokens siguientes, estaría viendo la respuesta que tiene que predecir.
+
+::: {.lecturas}
+**Para repasar.** Clase C9-3, *Atención y arquitectura Transformer*. Poole y Mackworth, sección [8.5](https://artint.info/3e/html/ArtInt3e.Ch8.S5.html). Russell y Norvig, capítulo 25. Jurafsky y Martin, *Speech and Language Processing*.
+:::
+
+## Ejercicio 6 - Modelos de lenguaje
+
+> Se necesita clasificar reclamos de clientes en tres categorías a partir de un modelo preentrenado.
+>
+> a. Diferencie cómo se preentrenan BERT y GPT: qué predice cada uno y cuál elegiría para esta tarea.
+> b. Para adaptarlo se aplica LoRA con rango r = 4 a una matriz de pesos de 1000×1000. ¿Cuántos parámetros se entrenan, qué porcentaje representan y qué ocurre con los pesos originales?
+> c. Si en cambio se usa un LLM sin entrenarlo, diferencie zero-shot de few-shot. ¿Qué efecto tiene llevar la temperatura a 0?
+
+### a) BERT y GPT
+
+Los dos se preentrenan con texto sin etiquetar, pero predicen cosas distintas:
+
+::: {.table-responsive}
+| | BERT | GPT |
+|---|---|---|
+| **Familia** | Encoder-only | Decoder-only |
+| **Qué predice** | Tokens ocultos: se tapa alrededor del 15 % de los tokens y el modelo predice el original. | El token siguiente, dados todos los anteriores. |
+| **Qué contexto usa** | El de ambos lados del token. | Solo el anterior. |
+| **Para qué sirve** | Entender texto: clasificación, reconocimiento de entidades, búsqueda semántica. | Generar texto: chat, código, resumen. |
+:::
+
+Para clasificar reclamos elegiría **BERT**. Produce una representación de la oración completa: el embedding del token especial [CLS] resume el reclamo y sobre él se agrega una capa lineal con una softmax de tres salidas, que se entrena con reclamos etiquetados. No hace falta generar texto.
+
+También es válido elegir GPT si se justifica: se le pide la categoría en el prompt, como en el inciso c.
+
+### b) LoRA
+
+LoRA congela la matriz original W₀ y aprende una corrección de bajo rango, el producto de dos matrices chicas: B, de 1000 × 4, y A, de 4 × 1000.
+
+- **Parámetros entrenados**: 1000 × 4 + 4 × 1000 = **8.000**. En general, r × (d + k).
+- **Porcentaje**: la matriz original tiene 1000 × 1000 = 1.000.000 de parámetros, así que se entrena el **0,8 %**.
+- **Pesos originales**: quedan **congelados**, no se modifican durante el entrenamiento. Al terminar, el producto BA se puede sumar a W₀, de modo que no hay costo extra al usar el modelo.
+
+La idea de fondo es que el cambio que necesita el ajuste es mucho más simple que la matriz completa. Cuanto más grande la matriz, mayor es el ahorro relativo.
+
+### c) Zero-shot, few-shot y temperatura
+
+En los dos casos el modelo se adapta desde el prompt, sin actualizar sus pesos:
+
+- **Zero-shot**: el prompt tiene solo la instrucción, por ejemplo «Clasificá este reclamo en facturación, envíos o producto».
+- **Few-shot**: a la instrucción se le agregan algunos ejemplos resueltos, de dos a cinco, con un reclamo y su categoría. Sirve para fijar el formato de la respuesta y para criterios más finos.
+
+En cada paso el modelo devuelve una distribución de probabilidad sobre el vocabulario. Con **temperatura 0** elige siempre el token más probable: la salida es determinista y el mismo reclamo recibe siempre la misma categoría. Es lo que conviene para clasificar. Con temperaturas más altas aumenta la probabilidad de elegir tokens menos probables: las respuestas son más variadas, algo útil para redactar pero no para etiquetar.
+
+::: {.lecturas}
+**Para repasar.** Clase C9-4, *Modelos de lenguaje y LLM*. Russell y Norvig, capítulo 25. Jurafsky y Martin, *Speech and Language Processing*. Raschka, *Build a Large Language Model (From Scratch)*.
+:::
+
+## Notas y fuentes
+
+- Las referencias de libros corresponden a Poole y Mackworth, *Artificial Intelligence: Foundations of Computational Agents*, 3.ª edición, de acceso libre en [artint.info](https://artint.info/3e/html/ArtInt3e.html), y a Russell y Norvig, *Artificial Intelligence: A Modern Approach*, 4.ª edición, Global Edition, la que usamos en el curso. En la edición estadounidense los capítulos se numeran distinto: decisiones complejas es el 17, deep learning el 21, aprendizaje por refuerzo el 22, lenguaje natural el 23 y el 24, y visión el 25.
+- Sutton y Barto, *Reinforcement Learning: An Introduction*, 2.ª edición, es de acceso libre en [incompleteideas.net](http://incompleteideas.net/book/the-book-2nd.html). Jurafsky y Martin, *Speech and Language Processing*, 3.ª edición en borrador, es de acceso libre en [web.stanford.edu/~jurafsky/slp3](https://web.stanford.edu/~jurafsky/slp3/).
+- Las clases citadas son las presentaciones de la cursada 2026.
